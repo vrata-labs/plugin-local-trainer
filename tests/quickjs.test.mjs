@@ -54,7 +54,7 @@ test("scene rejects missing or ambiguous nodes and changed hashes", () => {
 function guest(t) {
   const { root, adapter } = scene();
   let vm, controller, binding, guide, calls = 0;
-  function settle(turn) {
+  function settle(turn, discard = false) {
     while (turn.lifecycle === "pending") {
       assert.ok(turn.requests.length);
       const replies = turn.requests.map(({ operation, payload, requestId }) => {
@@ -69,6 +69,7 @@ function guest(t) {
       });
       turn = vm.respond(JSON.stringify(replies));
     }
+    if (discard) binding.discardPending();
     adapter.draw();
   }
   function start() {
@@ -88,33 +89,117 @@ function guest(t) {
   return {
     get calls() { return calls; },
     restart() { settle(vm.dispose()); stop(); start(); },
-    act(name) {
+    act(name, { discard = false } = {}) {
       const action = guide[name]
         ? { type: "ui.action", panel: "guide", input: guide[name].input, name, token: "click", value: null }
         : { type: "scene.pick", input: name };
-      settle(vm.event(JSON.stringify({ sdkApiVersion: 2, ...action })));
+      const turn = vm.event(JSON.stringify({ sdkApiVersion: 2, ...action }));
+      const firstWrites = turn.requests.filter(r => r.operation === "scene.set").map(r => r.payload.name);
+      settle(turn, discard);
+      return firstWrites;
     },
     check(step, feedback, tips = false) {
       assert.deepEqual(root.children.map(node => node.position.toArray()),
         [[step ? 0 : -1.4, 0, 0], [step === 2 ? 0 : 1.4, 0, 0]]);
       if (tips) {
         assert.match(guide.progress.label, /0 из 2: нажмите на подшипник слева.*1 из 2: нажмите на вал справа/);
-      } else if (step < 2 && !feedback) {
-        assert.equal(guide.progress.label, "0 из 2: выберите подшипник. 1 из 2: выберите вал.");
       } else {
-        assert.equal(guide.progress.label, `Установлено деталей: ${step} из 2`);
+        assert.equal(guide.progress.label, "0 из 2: выберите подшипник. 1 из 2: выберите вал.");
       }
+      assert.match(guide.feedback.label, /Если на оправке 2 из 2, редуктор собран!.*Собрать заново/);
       if (feedback) assert.match(guide.feedback.label, feedback);
     }
   };
 }
+
+test("shaft selection restores a discarded bearing in the same turn", t => {
+  const user = guest(t);
+  user.act("bearing", { discard: true });
+  user.check(0);
+  assert.deepEqual(user.act("shaft").sort(), ["moveBearing", "moveShaft"]);
+  user.check(2);
+});
+
+test("reset after picking a bearing on a discarded full reset clears both parts", t => {
+  const user = guest(t);
+  user.act("bearing");
+  user.act("shaft");
+  user.act("reset", { discard: true });
+  user.check(2);
+  user.act("bearing");
+  user.act("reset");
+  user.check(0);
+});
+
+test("guide explains how to recover a discarded shaft move even after a repeated pick", t => {
+  const user = guest(t);
+  user.act("bearing");
+  user.act("shaft", { discard: true });
+  const recovery = /Если деталь не сдвинулась, нажмите «Собрать заново»/;
+  user.check(1, recovery);
+  user.act("shaft");
+  user.act("hint");
+  user.check(1, recovery, true);
+  user.act("reset");
+  user.check(0, recovery, true);
+  user.act("bearing");
+  user.act("shaft");
+  user.check(2, recovery, true);
+});
+
+test("token renewal can discard a move or reset before draw without preventing recovery", t => {
+  const user = guest(t);
+  user.act("bearing", { discard: true });
+  user.check(0);
+  user.act("reset");
+  user.act("bearing");
+  user.act("shaft", { discard: true });
+  user.check(1);
+  user.act("reset");
+  user.check(0);
+});
+
+test("full reset retry and immediate reassembly fit one QuickJS window", t => {
+  const user = guest(t);
+  user.act("bearing");
+  user.act("shaft");
+  user.act("reset", { discard: true });
+  user.check(2);
+  user.act("retry");
+  user.check(0);
+  user.act("bearing");
+  user.check(1);
+  user.act("shaft");
+  user.check(2);
+  assert.ok(user.calls <= ROOM_PLUGIN_LIMITS.requestsPerSecond);
+});
+
+test("a discarded partial reset can be repaired before a new assembly", t => {
+  const user = guest(t);
+  user.act("bearing");
+  user.act("reset", { discard: true });
+  user.check(1);
+  user.act("retry");
+  user.check(0);
+  user.act("bearing");
+  user.check(1);
+  user.act("shaft");
+  user.check(2);
+});
 
 test("two assemblies and reset fit one QuickJS window without affecting a second guest", t => {
   const other = guest(t);
   const start = performance.now();
   const first = guest(t);
   for (let round = 0; round < 2; round++) {
-    if (round) first.act("reset");
+    if (round) {
+      first.act("reset");
+      first.check(0);
+      const afterReset = first.calls;
+      first.act("reset");
+      first.act("reset");
+      assert.equal(first.calls, afterReset);
+    }
     first.check(0);
     first.act("bearing");
     first.check(1);
@@ -141,10 +226,10 @@ for (const trigger of ["hint", "shaft"]) {
     user.act("shaft");
     user.check(2, /2 из 2, редуктор собран/, true);
     user.act("reset");
-    user.check(0);
+    user.check(0, /Вал первым/, true);
     user.act("bearing");
     user.act("shaft");
-    user.check(2, /собран/);
+    user.check(2, /собран/, true);
     assert.ok(user.calls <= ROOM_PLUGIN_LIMITS.requestsPerSecond);
   });
 }
@@ -171,8 +256,8 @@ test("wrong order, duplicate picks and partial reset keep transforms and guide i
   user.act("shaft");
   user.check(2, /2 из 2, редуктор собран/, true);
   user.act("reset");
-  user.check(0);
+  user.check(0, /Вал первым/, true);
   user.act("bearing");
-  user.check(1);
+  user.check(1, /Вал первым/, true);
   assert.ok(user.calls <= ROOM_PLUGIN_LIMITS.requestsPerSecond);
 });

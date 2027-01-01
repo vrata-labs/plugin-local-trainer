@@ -16,4 +16,4 @@ cd "$work"
 export SCENE_BUNDLE_LOCAL_UPLOAD_ROOT="$work/scenes"
 env -i HOME="$HOME" PATH="$PATH" SCENE_BUNDLE_LOCAL_UPLOAD_ROOT="$SCENE_BUNDLE_LOCAL_UPLOAD_ROOT" \
   VRATA_TEST_POSTGRES_URL="$VRATA_TEST_POSTGRES_URL" \
-  node_modules/.bin/playwright test room.spec.cjs --timeout=420000 --reporter=list
+  node_modules/.bin/playwright test room.spec.cjs --timeout=180000 --reporter=list

@@ -3,6 +3,11 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import pkg from "../package.json" with { type: "json" };
 
+// All CLI entry points import this module before testing import.meta.main.
+if (process.versions.node.split(".")[0] !== "22" || typeof import.meta.main !== "boolean") {
+  throw new Error(`Expected Node.js ${pkg.engines.node}, got ${process.version}`);
+}
+
 const archive = pkg.dependencies["@vrata/room-plugin-sdk"].slice("file:".length);
 
 export function verifySdk(path = archive) {

@@ -1,10 +1,10 @@
 {
   "name": "plugin-local-trainer",
-  "version": "1.1.4",
+  "version": "1.1.7",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "engines": { "node": ">=22.18" },
+  "engines": { "node": "^22.18.0" },
   "scripts": {
     "sdk": "node scripts/sdk.mjs",
     "build": "node scripts/build.mjs",

@@ -104,7 +104,7 @@ test("the packaged client guides two assemblies and stops handling input on disp
   await init({ sdk });
   for (let round = 0; round < 2; round++) {
     if (round) await click("reset");
-    check(-1.4, 1.4, true);
+    check(-1.4, 1.4, round === 0);
     await click("hint");
     check(-1.4, 1.4);
     await pickAt(-1.4);

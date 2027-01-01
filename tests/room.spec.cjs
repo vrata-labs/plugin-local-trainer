@@ -21,21 +21,38 @@ async function observe(_, page) {
         return [jig, jig?.getObjectByName("Bearing"), jig?.getObjectByName("Shaft")]
           .map(node => node?.position.toArray());
       };
-      window.radialClearance = () => {
+      window.radialClearance = (shaftScale = 1) => {
         const jig = scene.getObjectByName("Jig");
         jig.updateWorldMatrix(true, true);
         const inverse = jig.matrixWorld.clone().invert();
-        function radii(name) {
+        function vertices(name) {
           const part = jig.getObjectByName(name);
           const points = part.geometry.attributes.position;
           const toJig = inverse.clone().multiply(part.matrixWorld);
-          const vertex = part.position.clone();
-          return Array.from({ length: points.count }, (_, i) => {
-            vertex.fromBufferAttribute(points, i).applyMatrix4(toJig);
-            return Math.hypot(vertex.x, vertex.y);
-          });
+          return Array.from({ length: points.count }, (_, i) =>
+            part.position.clone().fromBufferAttribute(points, i).applyMatrix4(toJig));
         }
-        return Math.min(...radii("Bearing")) - Math.max(...radii("Shaft"));
+        // The entire shaft lies inside the disk enclosing its projected vertices.
+        const shaft = Math.max(...vertices("Shaft").map(p => Math.hypot(p.x, p.y))) * shaftScale;
+        const points = vertices("Bearing");
+        const index = jig.getObjectByName("Bearing").geometry.index;
+        const at = i => points[index ? index.getX(i) : i];
+        let bore = Infinity;
+        for (let i = 0; i < (index?.count ?? points.length); i += 3) {
+          const triangle = [at(i), at(i + 1), at(i + 2)];
+          const sides = [];
+          for (let j = 0; j < 3; j++) {
+            const a = triangle[j], b = triangle[(j + 1) % 3];
+            const dx = b.x - a.x, dy = b.y - a.y;
+            const length2 = dx * dx + dy * dy;
+            const t = length2 ? Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / length2)) : 0;
+            bore = Math.min(bore, Math.hypot(a.x + t * dx, a.y + t * dy));
+            sides.push(a.x * b.y - a.y * b.x);
+          }
+          // A projected face containing the axis also closes the bore.
+          if (sides.every(s => s > 0) || sides.every(s => s < 0)) return -shaft;
+        }
+        return bore - shaft;
       };
     });
   });
@@ -89,7 +106,9 @@ test("ordinary room: guest access, independent assembly, re-entry and disable", 
     await pickTrainerPart(first.page, "shaft");
     await positions(first.page, 0, 0);
     expect(await first.page.evaluate(() => window.radialClearance())).toBeGreaterThan(0);
-    await expect(first.page.locator("#room-plugin-panels")).toContainText("Редуктор собран");
+    // At 0.2598 m the shaft clears the vertices but crosses the inner facets.
+    expect(await first.page.evaluate(() => window.radialClearance(0.2598 / 0.25))).toBeLessThan(0);
+    await expect(first.page.locator("#room-plugin-panels")).toContainText("Если на оправке 2 из 2, редуктор собран");
     await positions(second.page);
     await first.page.reload();
     console.log("Re-entering room");
