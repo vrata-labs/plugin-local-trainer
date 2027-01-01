@@ -131,31 +131,35 @@ test("two assemblies and reset fit one QuickJS window without affecting a second
   other.check(0);
 });
 
-test("a hint still leaves room for a reset and immediate second assembly", t => {
-  const user = guest(t);
-  user.act("hint");
-  user.act("bearing");
-  user.check(1, /Вал первым/, true);
-  user.act("shaft");
-  user.check(2, /2 из 2, редуктор собран/, true);
-  user.act("reset");
-  user.check(0);
-  user.act("bearing");
-  user.act("shaft");
-  user.check(2, /собран/);
-  assert.ok(user.calls <= ROOM_PLUGIN_LIMITS.requestsPerSecond);
-});
+for (const trigger of ["hint", "shaft"]) {
+  test(`starting with ${trigger} allows a reset and immediate second assembly`, t => {
+    const user = guest(t);
+    user.act(trigger);
+    user.check(0, /Вал первым установить нельзя/, true);
+    user.act("bearing");
+    user.check(1, /Вал первым/, true);
+    user.act("shaft");
+    user.check(2, /2 из 2, редуктор собран/, true);
+    user.act("reset");
+    user.check(0);
+    user.act("bearing");
+    user.act("shaft");
+    user.check(2, /собран/);
+    assert.ok(user.calls <= ROOM_PLUGIN_LIMITS.requestsPerSecond);
+  });
+}
 
 test("wrong order, duplicate picks and partial reset keep transforms and guide in sync", t => {
   const user = guest(t);
   user.act("shaft");
-  user.check(0, /другая деталь/);
+  user.check(0, /Вал первым установить нельзя/, true);
   user.act("bearing");
   const afterBearing = user.calls;
   user.act("bearing");
   assert.equal(user.calls, afterBearing);
-  user.check(1, /Подшипник на месте/);
+  user.check(1, /Вал первым/, true);
   user.act("hint");
+  assert.equal(user.calls, afterBearing);
   user.check(1, /Вал первым/, true);
   user.act("reset");
   user.check(0);

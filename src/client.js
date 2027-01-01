@@ -54,7 +54,7 @@ export async function onEvent(event, context) {
   }
   if (event.type !== "scene.pick" || !next) return;
   if (event.input !== next.input) {
-    if (step === 0 && event.input === "shaft" && displayed !== "tips") return show(sdk, "wrong");
+    if (step === 0 && event.input === "shaft") return show(sdk, "tips");
     return;
   }
   await sdk.scene.set(next.output, "position", [0, 0, 0]);
@@ -62,6 +62,4 @@ export async function onEvent(event, context) {
   // The detailed guide covers all three positions until reset, saving two UI writes.
   if (displayed === "tips") return;
   if (step === parts.length) return show(sdk, "complete");
-  // The initial guide covers both picks. Clear the wrong-order warning.
-  if (displayed !== "start") return show(sdk, "next");
 }
