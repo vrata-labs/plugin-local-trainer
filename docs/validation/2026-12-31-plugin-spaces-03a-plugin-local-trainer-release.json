@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "task": "Приёмка: Мастерская сборки: плагин local.trainer",
+  "domain": "general",
+  "scope": [
+    "."
+  ],
+  "criteria": [
+    {
+      "id": "local",
+      "kind": "evidence",
+      "required": true,
+      "description": "Локальный READY итогового дерева, чистый commit и совпадение с PR, пройдено полное ревью."
+    },
+    {
+      "id": "ci",
+      "kind": "evidence",
+      "required": true,
+      "description": "PR слит штатно. CI точного merge SHA, хеши выпуска и соответствие проверенному дереву."
+    },
+    {
+      "id": "artifact",
+      "kind": "evidence",
+      "required": true,
+      "description": "Подтверждены публикация, лицензия и повторное скачивание точных файлов по хешам; нет секретов и лишних материалов."
+    }
+  ]
+}

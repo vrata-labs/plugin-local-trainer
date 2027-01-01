@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "task": "Мастерская сборки: плагин local.trainer",
+  "domain": "general",
+  "scope": [
+    "."
+  ],
+  "criteria": [
+    {
+      "id": "package",
+      "kind": "command",
+      "required": true,
+      "description": "Проверить, что повторная сборка не меняет байты и SDK принимает пакет.",
+      "argv": [
+        "bash",
+        "-eo",
+        "pipefail",
+        "-c",
+        "npm run release:check"
+      ],
+      "timeout_seconds": 21600
+    },
+    {
+      "id": "behavior",
+      "kind": "command",
+      "required": true,
+      "description": "Проверить порядок выбора подшипника и вала, сброс и независимость посетителей.",
+      "argv": [
+        "bash",
+        "-eo",
+        "pipefail",
+        "-c",
+        "npm run check"
+      ],
+      "timeout_seconds": 21600
+    },
+    {
+      "id": "pair",
+      "kind": "command",
+      "required": true,
+      "description": "Проверить соответствие манифеста ресурсам и правам гостя.",
+      "argv": [
+        "bash",
+        "-eo",
+        "pipefail",
+        "-c",
+        "node --test tests/pair.test.mjs"
+      ],
+      "timeout_seconds": 21600
+    }
+  ]
+}
