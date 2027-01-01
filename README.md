@@ -16,4 +16,4 @@ npm ci --offline
 npm run check
 ```
 
-Для сборки без тестов выполните `npm run build`. Результат: `dist/plugin.vrata-plugin.json`.
+Для тестов QuickJS укажите в `VRATA_PLATFORM` корень [собранной платформы](docs/context/inputs.md) с зависимостями runtime-web. Для сборки без тестов выполните `npm run build`. Результат: `dist/plugin.vrata-plugin.json`.

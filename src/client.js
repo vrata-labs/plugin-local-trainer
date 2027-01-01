@@ -8,25 +8,39 @@ const parts = [
   { input: "shaft", output: "moveShaft", start: [1.4, 0, 0] }
 ];
 let step = null;
+let displayed = null;
 
-function show(sdk, message) {
-  return sdk.ui.set("guide", [
-    { kind: "text", name: "progress", label: messages.progress(step, parts.length) },
-    { kind: "text", name: "feedback", label: message },
+async function show(sdk, key) {
+  if (key === displayed) return;
+  const progress = key === "start" ? messages.steps : messages.progress(step, parts.length);
+  await sdk.ui.set("guide", [
+    { kind: "text", name: "progress", label: progress },
+    { kind: "text", name: "feedback", label: messages[key] },
     { kind: "button", name: "hint", label: messages.hint, input: "controls" },
     { kind: "button", name: "reset", label: messages.reset, input: "controls" }
   ]);
+  displayed = key;
 }
 
-export async function init({ sdk }) {
-  for (const part of parts) await sdk.scene.set(part.output, "position", part.start);
+async function reset(sdk) {
+  // The scene already supplies the starting transforms on a fresh binding.
+  for (let i = 0; i < (step ?? 0); i++) {
+    const part = parts[i];
+    await sdk.scene.set(part.output, "position", part.start);
+  }
   step = 0;
-  return show(sdk, messages.start);
+  return show(sdk, "start");
+}
+
+export function init({ sdk }) {
+  displayed = null;
+  return reset(sdk);
 }
 
 export function dispose() {
   // The host releases the panel and restores the original node transforms.
   step = null;
+  displayed = null;
 }
 
 export async function onEvent(event, context) {
@@ -34,12 +48,17 @@ export async function onEvent(event, context) {
   const { sdk } = context;
   const next = parts[step];
   if (event.type === "ui.action" && event.input === "controls") {
-    if (event.name === "reset") return init(context);
-    if (event.name === "hint") return show(sdk, next ? messages[next.input] : messages.complete);
+    if (event.name === "reset") return reset(sdk);
+    if (event.name === "hint") return show(sdk, next ? next.input : "complete");
   }
   if (event.type !== "scene.pick" || !next) return;
-  if (event.input !== next.input) return show(sdk, messages.wrong);
+  if (event.input !== next.input) {
+    if (step === 0 && event.input === "shaft") return show(sdk, "wrong");
+    return;
+  }
   await sdk.scene.set(next.output, "position", [0, 0, 0]);
   step++;
-  return show(sdk, step === parts.length ? messages.complete : messages.next);
+  if (step === parts.length) return show(sdk, "complete");
+  // The initial guide covers both picks. Replace only a stale hint or error.
+  if (displayed !== "start") return show(sdk, "next");
 }

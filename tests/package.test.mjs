@@ -46,7 +46,7 @@ test("the packaged client guides two assemblies and stops handling input on disp
       { capability: "view.scene", hostResource: "Shaft", property: "position" }
     ]
   }, { readRoles: ["guest"], assignments: { bearing: 0, shaft: 1, moveBearing: 2, moveShaft: 3 } });
-  const positions = {};
+  const positions = { Bearing: [-1.4, 0, 0], Shaft: [1.4, 0, 0] };
   let guide;
   let writes = 0;
   const sdk = {
@@ -74,20 +74,26 @@ test("the packaged client guides two assemblies and stops handling input on disp
     assert.equal(hits.length, 1, "the next part must be selectable at its own centre");
     return onEvent({ sdkApiVersion: 2, type: "scene.pick", input: hits[0].logicalName }, { sdk });
   }
-  function check(step, bearing, shaft) {
+  function check(step, bearing, shaft, initial = false) {
     assert.deepEqual(positions, { Bearing: [bearing, 0, 0], Shaft: [shaft, 0, 0] });
-    assert.equal(guide.progress.label, `Установлено деталей: ${step} из 2`);
+    if (initial) {
+      assert.equal(guide.progress.label, "0 из 2: выберите подшипник. 1 из 2: выберите вал.");
+    } else {
+      assert.equal(guide.progress.label, `Установлено деталей: ${step} из 2`);
+    }
   }
 
   await init({ sdk });
   for (let round = 0; round < 2; round++) {
     if (round) await click("reset");
-    check(0, -1.4, 1.4);
+    check(0, -1.4, 1.4, true);
     await click("hint");
+    check(0, -1.4, 1.4);
     assert.match(guide.feedback.label, /подшипник слева/);
     await pickAt(-1.4);
     check(1, 0, 1.4);
     await click("hint");
+    check(1, 0, 1.4);
     assert.match(guide.feedback.label, /вал справа/);
     await pickAt(1.4);
     check(2, 0, 0);

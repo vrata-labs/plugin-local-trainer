@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import test from "node:test";
+import { localPluginDescriptor, ROOM_PLUGIN_LIMITS } from "@vrata/room-plugin-sdk";
+
+const runtime = resolve(process.env.VRATA_PLATFORM, "apps/runtime-web");
+const require = createRequire(`${runtime}/package.json`);
+const { Group } = require("three");
+const { PluginSceneAdapter } = await import(`${runtime}/dist/plugins/scene-adapter.js`);
+const { PluginVm } = await import(`${runtime}/dist/plugins/vm.js`);
+const { createPluginQuickJS } = await import(`${runtime}/dist/plugins/quickjs-module.js`);
+const wasm = readFileSync(require.resolve("@jitl/quickjs-wasmfile-release-sync/wasm"));
+const module = await createPluginQuickJS(await WebAssembly.compile(wasm));
+const { client, manifest } = JSON.parse(readFileSync("dist/plugin.vrata-plugin.json"));
+const pin = { manifestSha256: "a".repeat(64), assetSha256: "b".repeat(64) };
+const nodes = ["Bearing", "Shaft"].map(node => ({
+  id: node.toLowerCase(), node, actions: ["pick"], properties: { position: "m" }
+}));
+const { resources } = localPluginDescriptor(manifest, {
+  roles: ["guest"], policyFingerprint: "local",
+  scene: { version: "1", contentHash: pin.assetSha256 },
+  targets: [
+    ...nodes.map(({ id }) => ({ capability: "input.scene", hostResource: `node:${id}` })),
+    ...nodes.map(({ id }) => ({ capability: "view.scene", hostResource: `node:${id}`, property: "position" }))
+  ]
+}, { readRoles: ["guest"], assignments: { bearing: 0, shaft: 1, moveBearing: 2, moveShaft: 3 } });
+
+function scene(names = ["Bearing", "Shaft"]) {
+  const root = new Group();
+  for (const name of names) {
+    const part = new Group();
+    part.name = name;
+    part.position.x = name === "Bearing" ? -1.4 : 1.4;
+    root.add(part);
+  }
+  return { root, adapter: new PluginSceneAdapter(root, nodes, [], pin) };
+}
+
+test("scene rejects missing or ambiguous nodes and changed hashes", () => {
+  const invalid = { code: "invalid-runtime-config" };
+  assert.throws(() => scene(["Bearing"]), invalid);
+  assert.throws(() => scene(["Bearing", "Shaft", "Bearing"]), invalid);
+  const { adapter } = scene();
+  for (const key of Object.keys(pin)) {
+    assert.throws(() => adapter.bind({ ...pin, resources, [key]: "c".repeat(64) },
+      new AbortController().signal, () => true, assert.fail), invalid);
+  }
+  adapter.dispose();
+});
+
+function guest(t) {
+  const { root, adapter } = scene();
+  let vm, controller, binding, guide, calls = 0;
+  function settle(turn) {
+    while (turn.lifecycle === "pending") {
+      assert.ok(turn.requests.length);
+      const replies = turn.requests.map(({ operation, payload, requestId }) => {
+        calls++;
+        if (operation === "scene.set") assert.ok(binding.set(payload));
+        else {
+          assert.equal(operation, "ui.set");
+          assert.equal(payload.panel, "guide");
+          guide = Object.fromEntries(payload.controls.map(control => [control.name, control]));
+        }
+        return { sdkApiVersion: 1, requestId, ok: true, result: null };
+      });
+      turn = vm.respond(JSON.stringify(replies));
+    }
+    adapter.draw();
+  }
+  function start() {
+    controller = new AbortController();
+    binding = adapter.bind({ ...pin, resources }, controller.signal, () => true, assert.fail);
+    binding.activate();
+    vm = new PluginVm(module, { approvedCapabilities: [] });
+    settle(vm.init(client, {}, 2, Date.now() + 4000, true, { pick: true, write: true }));
+  }
+  function stop() {
+    vm.close();
+    controller.abort();
+    guide = undefined;
+  }
+  t.after(() => { stop(); adapter.dispose(); });
+  start();
+  return {
+    get calls() { return calls; },
+    restart() { settle(vm.dispose()); stop(); start(); },
+    act(name) {
+      const action = guide[name]
+        ? { type: "ui.action", panel: "guide", input: guide[name].input, name, token: "click", value: null }
+        : { type: "scene.pick", input: name };
+      settle(vm.event(JSON.stringify({ sdkApiVersion: 2, ...action })));
+    },
+    check(step, feedback) {
+      assert.deepEqual(root.children.map(node => node.position.toArray()),
+        [[step ? 0 : -1.4, 0, 0], [step === 2 ? 0 : 1.4, 0, 0]]);
+      assert.equal(guide.progress.label, step < 2 && !feedback
+        ? "0 из 2: выберите подшипник. 1 из 2: выберите вал."
+        : `Установлено деталей: ${step} из 2`);
+      if (feedback) assert.match(guide.feedback.label, feedback);
+    }
+  };
+}
+
+test("two assemblies and reset fit one QuickJS window without affecting a second guest", t => {
+  const other = guest(t);
+  const start = performance.now();
+  const first = guest(t);
+  for (let round = 0; round < 2; round++) {
+    if (round) first.act("reset");
+    first.check(0);
+    first.act("bearing");
+    first.check(1);
+    first.act("shaft");
+    first.check(2, /собран/);
+    other.check(0);
+  }
+  assert.ok(performance.now() - start < 1000);
+  assert.ok(first.calls <= ROOM_PLUGIN_LIMITS.requestsPerSecond);
+  first.restart();
+  first.check(0);
+  first.act("hint");
+  first.check(0, /подшипник слева/);
+  other.check(0);
+});
+
+test("wrong order, duplicate picks and partial reset keep transforms and guide in sync", t => {
+  const user = guest(t);
+  user.act("shaft");
+  user.check(0, /другая деталь/);
+  user.act("bearing");
+  const afterBearing = user.calls;
+  user.act("bearing");
+  assert.equal(user.calls, afterBearing);
+  user.check(1, /Подшипник на месте/);
+  user.act("hint");
+  user.check(1, /вал справа/);
+  user.act("reset");
+  user.check(0);
+  const calls = user.calls;
+  user.act("reset");
+  assert.equal(user.calls, calls);
+  user.act("bearing");
+  user.check(1);
+});
