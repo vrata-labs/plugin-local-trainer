@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { localPluginDescriptor, ROOM_PLUGIN_LIMITS } from "@vrata/room-plugin-sdk";
 
 const runtime = resolve(process.env.VRATA_PLATFORM, "apps/runtime-web");
@@ -112,10 +113,49 @@ function guest(t) {
   };
 }
 
-test("shaft selection restores a discarded bearing in the same turn", t => {
+for (const prefix of [[], ["hint"], ["shaft"], ["bearing", "shaft", "reset"],
+  ["hint", "bearing", "shaft", "reset"]]) {
+  test(`shaft restores a discarded bearing after ${prefix.join(", ") || "start"}`, t => {
+    const user = guest(t);
+    for (const action of prefix) user.act(action);
+    const tips = prefix[0] === "hint" || prefix[0] === "shaft";
+    user.act("bearing", { discard: true });
+    user.check(0, null, tips);
+    assert.deepEqual(user.act("shaft").sort(), ["moveBearing", "moveShaft"]);
+    user.check(2, null, tips);
+  });
+}
+
+for (const shift of [-3600000, 3600000]) {
+  test(`a wall clock shift of ${shift} ms neither refills nor freezes QuickJS`, async t => {
+    const user = guest(t);
+    for (const action of ["hint", "bearing", "shaft", "reset", "bearing", "shaft"]) user.act(action);
+    assert.equal(user.calls, ROOM_PLUGIN_LIMITS.requestsPerSecond);
+    const now = Date.now;
+    t.mock.method(Date, "now", () => now() + shift);
+    assert.deepEqual(user.act("reset"), []);
+    user.check(2, null, true);
+    await delay(1050);
+    // A backwards jump contributes no elapsed time; sample again after idle.
+    if (shift < 0) {
+      assert.deepEqual(user.act("reset"), []);
+      await delay(1050);
+    }
+    assert.deepEqual(user.act("reset").sort(), ["moveBearing", "moveShaft"]);
+    user.check(0, null, true);
+  });
+}
+
+test("one spare request cannot put a shaft on an empty jig", async t => {
   const user = guest(t);
+  for (const action of ["bearing", "shaft", "reset", "retry"]) user.act(action);
   user.act("bearing", { discard: true });
+  assert.equal(user.calls, ROOM_PLUGIN_LIMITS.requestsPerSecond - 1);
+  assert.deepEqual(user.act("shaft"), []);
   user.check(0);
+  await delay(1050);
+  assert.deepEqual(user.act("shaft"), []);
+  await delay(1050);
   assert.deepEqual(user.act("shaft").sort(), ["moveBearing", "moveShaft"]);
   user.check(2);
 });
@@ -159,7 +199,19 @@ test("token renewal can discard a move or reset before draw without preventing r
   user.check(0);
 });
 
-test("full reset retry and immediate reassembly fit one QuickJS window", t => {
+test("retry used as the first reset retains bearing recovery", t => {
+  const user = guest(t);
+  user.act("bearing");
+  user.act("shaft");
+  user.act("retry");
+  user.check(0);
+  user.act("bearing", { discard: true });
+  user.check(0);
+  assert.deepEqual(user.act("shaft").sort(), ["moveBearing", "moveShaft"]);
+  user.check(2);
+});
+
+test("full reset retry leaves only one request after the next bearing", t => {
   const user = guest(t);
   user.act("bearing");
   user.act("shaft");
@@ -169,8 +221,8 @@ test("full reset retry and immediate reassembly fit one QuickJS window", t => {
   user.check(0);
   user.act("bearing");
   user.check(1);
-  user.act("shaft");
-  user.check(2);
+  assert.deepEqual(user.act("shaft"), []);
+  user.check(1);
   assert.ok(user.calls <= ROOM_PLUGIN_LIMITS.requestsPerSecond);
 });
 
@@ -187,28 +239,35 @@ test("a discarded partial reset can be repaired before a new assembly", t => {
   user.check(2);
 });
 
-test("two assemblies and reset fit one QuickJS window without affecting a second guest", t => {
+test("two assemblies defer the second reset without affecting a second guest", t => {
   const other = guest(t);
   const start = performance.now();
   const first = guest(t);
   for (let round = 0; round < 2; round++) {
-    if (round) {
-      first.act("reset");
-      first.check(0);
-      const afterReset = first.calls;
-      first.act("reset");
-      first.act("reset");
-      assert.equal(first.calls, afterReset);
-    }
     first.check(0);
     first.act("bearing");
     first.check(1);
     first.act("shaft");
     first.check(2, /собран/);
+    if (round === 1) break;
+    first.act("reset");
+    first.check(0);
+    const afterReset = first.calls;
+    first.act("reset");
+    first.act("reset");
+    assert.equal(first.calls, afterReset);
     other.check(0);
   }
   assert.ok(performance.now() - start < 1000);
   assert.ok(first.calls <= ROOM_PLUGIN_LIMITS.requestsPerSecond);
+  const beforeOverflow = first.calls;
+  assert.deepEqual(first.act("reset"), []);
+  assert.deepEqual(first.act("retry"), []);
+  first.check(2);
+  assert.equal(first.calls, beforeOverflow);
+  first.act("hint");
+  first.check(2, null, true);
+  assert.equal(first.calls, ROOM_PLUGIN_LIMITS.requestsPerSecond);
   first.restart();
   first.check(0);
   first.act("hint");
@@ -217,6 +276,23 @@ test("two assemblies and reset fit one QuickJS window without affecting a second
 });
 
 for (const trigger of ["hint", "shaft"]) {
+  test(`${trigger} leaves room for a discarded reset and retry but defers the shaft`, t => {
+    const user = guest(t);
+    user.act(trigger);
+    user.act("bearing");
+    user.act("shaft");
+    user.check(2, /Вал первым/, true);
+    user.act("reset", { discard: true });
+    user.check(2, null, true);
+    user.act("retry");
+    user.check(0, null, true);
+    user.act("bearing");
+    user.check(1, null, true);
+    assert.deepEqual(user.act("shaft"), []);
+    user.check(1, null, true);
+    assert.ok(user.calls <= ROOM_PLUGIN_LIMITS.requestsPerSecond);
+  });
+
   test(`starting with ${trigger} allows a reset and immediate second assembly`, t => {
     const user = guest(t);
     user.act(trigger);
@@ -230,6 +306,8 @@ for (const trigger of ["hint", "shaft"]) {
     user.act("bearing");
     user.act("shaft");
     user.check(2, /собран/, true);
+    assert.deepEqual(user.act("reset"), []);
+    user.check(2, null, true);
     assert.ok(user.calls <= ROOM_PLUGIN_LIMITS.requestsPerSecond);
   });
 }
