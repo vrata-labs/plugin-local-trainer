@@ -12,7 +12,8 @@ let displayed = null;
 
 async function show(sdk, key) {
   if (key === displayed) return;
-  const progress = key === "start" ? messages.steps : messages.progress(step, parts.length);
+  const progress = key === "start" ? messages.steps :
+    key === "tips" ? messages.tipsSteps : messages.progress(step, parts.length);
   await sdk.ui.set("guide", [
     { kind: "text", name: "progress", label: progress },
     { kind: "text", name: "feedback", label: messages[key] },
@@ -49,16 +50,18 @@ export async function onEvent(event, context) {
   const next = parts[step];
   if (event.type === "ui.action" && event.input === "controls") {
     if (event.name === "reset") return reset(sdk);
-    if (event.name === "hint") return show(sdk, next ? next.input : "complete");
+    if (event.name === "hint" && next) return show(sdk, "tips");
   }
   if (event.type !== "scene.pick" || !next) return;
   if (event.input !== next.input) {
-    if (step === 0 && event.input === "shaft") return show(sdk, "wrong");
+    if (step === 0 && event.input === "shaft" && displayed !== "tips") return show(sdk, "wrong");
     return;
   }
   await sdk.scene.set(next.output, "position", [0, 0, 0]);
   step++;
+  // The detailed guide covers all three positions until reset, saving two UI writes.
+  if (displayed === "tips") return;
   if (step === parts.length) return show(sdk, "complete");
-  // The initial guide covers both picks. Replace only a stale hint or error.
+  // The initial guide covers both picks. Clear the wrong-order warning.
   if (displayed !== "start") return show(sdk, "next");
 }

@@ -22,9 +22,18 @@ async function observe(_, page) {
           .map(node => node?.position.toArray());
       };
       window.radialClearance = () => {
+        const jig = scene.getObjectByName("Jig");
+        jig.updateWorldMatrix(true, true);
+        const inverse = jig.matrixWorld.clone().invert();
         function radii(name) {
-          const points = scene.getObjectByName(name).geometry.attributes.position;
-          return Array.from({ length: points.count }, (_, i) => Math.hypot(points.getX(i), points.getY(i)));
+          const part = jig.getObjectByName(name);
+          const points = part.geometry.attributes.position;
+          const toJig = inverse.clone().multiply(part.matrixWorld);
+          const vertex = part.position.clone();
+          return Array.from({ length: points.count }, (_, i) => {
+            vertex.fromBufferAttribute(points, i).applyMatrix4(toJig);
+            return Math.hypot(vertex.x, vertex.y);
+          });
         }
         return Math.min(...radii("Bearing")) - Math.max(...radii("Shaft"));
       };

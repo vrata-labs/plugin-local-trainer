@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,15 +28,14 @@ function cleanBuild() {
     execFileSync("npm", ["ci", "--offline", "--ignore-scripts"], options);
     execFileSync(process.execPath, ["scripts/build.mjs"], options);
     const bytes = readFileSync(join(dir, "dist/plugin.vrata-plugin.json"));
-    const hash = createHash("sha256").update(bytes).digest("hex");
-    validateRoomPluginV2Artifact(bytes, releases[pkg.version]);
+    const { artifactSha256 } = validateRoomPluginV2Artifact(bytes);
     const { clientSha256, ...source } = JSON.parse(bytes).manifest;
     assert.deepEqual(source, manifest);
     assert.deepEqual(JSON.parse(bytes), {
       client: readFileSync(join(dir, "dist/client.mjs"), "utf8"),
       manifest: { ...manifest, clientSha256 }
     });
-    return hash;
+    return artifactSha256;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

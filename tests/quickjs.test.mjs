@@ -13,6 +13,7 @@ const { PluginVm } = await import(`${runtime}/dist/plugins/vm.js`);
 const { createPluginQuickJS } = await import(`${runtime}/dist/plugins/quickjs-module.js`);
 const wasm = readFileSync(require.resolve("@jitl/quickjs-wasmfile-release-sync/wasm"));
 const module = await createPluginQuickJS(await WebAssembly.compile(wasm));
+PluginVm.warmup(module);
 const { client, manifest } = JSON.parse(readFileSync("dist/plugin.vrata-plugin.json"));
 const pin = { manifestSha256: "a".repeat(64), assetSha256: "b".repeat(64) };
 const nodes = ["Bearing", "Shaft"].map(node => ({
@@ -93,12 +94,16 @@ function guest(t) {
         : { type: "scene.pick", input: name };
       settle(vm.event(JSON.stringify({ sdkApiVersion: 2, ...action })));
     },
-    check(step, feedback) {
+    check(step, feedback, tips = false) {
       assert.deepEqual(root.children.map(node => node.position.toArray()),
         [[step ? 0 : -1.4, 0, 0], [step === 2 ? 0 : 1.4, 0, 0]]);
-      assert.equal(guide.progress.label, step < 2 && !feedback
-        ? "0 из 2: выберите подшипник. 1 из 2: выберите вал."
-        : `Установлено деталей: ${step} из 2`);
+      if (tips) {
+        assert.match(guide.progress.label, /0 из 2: нажмите на подшипник слева.*1 из 2: нажмите на вал справа/);
+      } else if (step < 2 && !feedback) {
+        assert.equal(guide.progress.label, "0 из 2: выберите подшипник. 1 из 2: выберите вал.");
+      } else {
+        assert.equal(guide.progress.label, `Установлено деталей: ${step} из 2`);
+      }
       if (feedback) assert.match(guide.feedback.label, feedback);
     }
   };
@@ -122,8 +127,23 @@ test("two assemblies and reset fit one QuickJS window without affecting a second
   first.restart();
   first.check(0);
   first.act("hint");
-  first.check(0, /подшипник слева/);
+  first.check(0, /Вал первым/, true);
   other.check(0);
+});
+
+test("a hint still leaves room for a reset and immediate second assembly", t => {
+  const user = guest(t);
+  user.act("hint");
+  user.act("bearing");
+  user.check(1, /Вал первым/, true);
+  user.act("shaft");
+  user.check(2, /2 из 2, редуктор собран/, true);
+  user.act("reset");
+  user.check(0);
+  user.act("bearing");
+  user.act("shaft");
+  user.check(2, /собран/);
+  assert.ok(user.calls <= ROOM_PLUGIN_LIMITS.requestsPerSecond);
 });
 
 test("wrong order, duplicate picks and partial reset keep transforms and guide in sync", t => {
@@ -136,7 +156,7 @@ test("wrong order, duplicate picks and partial reset keep transforms and guide i
   assert.equal(user.calls, afterBearing);
   user.check(1, /Подшипник на месте/);
   user.act("hint");
-  user.check(1, /вал справа/);
+  user.check(1, /Вал первым/, true);
   user.act("reset");
   user.check(0);
   const calls = user.calls;
