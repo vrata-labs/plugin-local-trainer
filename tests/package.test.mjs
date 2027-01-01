@@ -8,6 +8,14 @@ import { checkHistory } from "../scripts/release.mjs";
 
 const bytes = readFileSync("dist/plugin.vrata-plugin.json");
 
+test("installation instructions identify the packaged version and SHA-256", () => {
+  const { artifactSha256 } = validateRoomPluginV2Artifact(bytes);
+  const { manifest } = JSON.parse(bytes);
+  const readme = readFileSync("README.md", "utf8");
+  assert.ok(readme.includes(`Для версии ${manifest.version} SHA-256: \`${artifactSha256}\``),
+    "Update the version and checksum in README.md before distributing the package");
+});
+
 test("release history allows new versions but rejects replacement and removal", () => {
   const previous = { "1.0.0": "a".repeat(64) };
   const next = { "1.1.0": "b".repeat(64) };
