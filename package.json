@@ -1,0 +1,17 @@
+{
+  "name": "plugin-local-trainer",
+  "version": "1.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "sdk": "node scripts/sdk.mjs",
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/check.mjs"
+  },
+  "dependencies": {
+    "@vrata/room-plugin-sdk": "file:vendor/vrata-room-plugin-sdk-0.4.0.tgz"
+  },
+  "sdkSha256": "f99025463fdfce4272c315e71969a988124bbfaa2634da5d2c3d987916d294a8"
+}

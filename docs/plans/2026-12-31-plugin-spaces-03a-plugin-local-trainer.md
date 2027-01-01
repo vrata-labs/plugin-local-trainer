@@ -52,8 +52,8 @@ F2–F8. Пара 03: `vrata-labs/plugin-local-trainer` и `vrata-labs/space-loc
 
 ### Task 1: Собрать независимый пакет [package]
 
-- [ ] Ввести package.json, package-lock.json, src/, manifest.json и scripts/check.mjs. Восстановить сборку только своего примера через npm ci --offline и локальный CLI: bundle --client и pack --client для v2, с отдельным --room только при room.execute. Выход dist/plugin.vrata-plugin.json. Зафиксировать исходный hash, LICENSE и NOTICE при наличии.
-- [ ] Реализовать npm run check (сборка, validate, тесты поведения без отдельной проверки pair), тест исходного поведения и отказ при ином хеше SDK, подмене байтов или неподдерживаемой схеме. Не требовать сети или нового репозитория сцены.
+- [x] Ввести package.json, package-lock.json, src/, manifest.json и scripts/check.mjs. Восстановить сборку только своего примера через npm ci --offline и локальный CLI: bundle --client и pack --client для v2, с отдельным --room только при room.execute. Выход dist/plugin.vrata-plugin.json. Зафиксировать исходный hash, LICENSE и NOTICE при наличии.
+- [x] Реализовать npm run check (сборка, validate, тесты поведения без отдельной проверки pair), тест исходного поведения и отказ при ином хеше SDK, подмене байтов или неподдерживаемой схеме. Не требовать сети или нового репозитория сцены.
 
 ### Task 2: Реализовать поведение [behavior]
 
