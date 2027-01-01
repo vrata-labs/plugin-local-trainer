@@ -4,8 +4,17 @@ import test from "node:test";
 import { localPluginDescriptor } from "@vrata/room-plugin-sdk";
 import { validateRoomPluginV2Artifact } from "@vrata/room-plugin-sdk/artifact";
 import { verifySdk } from "../scripts/sdk.mjs";
+import { checkHistory } from "../scripts/release.mjs";
 
 const bytes = readFileSync("dist/plugin.vrata-plugin.json");
+
+test("release history allows new versions but rejects replacement and removal", () => {
+  const previous = { "1.0.0": "a".repeat(64) };
+  const next = { "1.1.0": "b".repeat(64) };
+  checkHistory(previous, { ...previous, ...next });
+  assert.throws(() => checkHistory(previous, next), /Immutable release/);
+  assert.throws(() => checkHistory(previous, { "1.0.0": next["1.1.0"] }), /Immutable release/);
+});
 
 test("SDK archive must match the pinned digest, including cached inputs", () => {
   assert.throws(() => verifySdk("manifest.json"), /SDK SHA-256 mismatch/);

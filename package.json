@@ -8,7 +8,8 @@
   "scripts": {
     "sdk": "node scripts/sdk.mjs",
     "build": "node scripts/build.mjs",
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "release:check": "node scripts/release.mjs"
   },
   "dependencies": {
     "@vrata/room-plugin-sdk": "file:vendor/vrata-room-plugin-sdk-0.4.0.tgz"
