@@ -2,8 +2,8 @@
   "schemaVersion": 2,
   "sdkApiVersion": 2,
   "id": "local.trainer",
-  "version": "1.0.0",
-  "displayName": "Gearbox assembly",
+  "version": "1.1.0",
+  "displayName": "Сборка редуктора",
   "configSchema": {},
   "capabilities": [
     { "name": "guide", "capability": "view.ui", "access": "write", "version": 1, "required": true },

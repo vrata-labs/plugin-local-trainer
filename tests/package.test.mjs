@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { localPluginDescriptor } from "@vrata/room-plugin-sdk";
 import { validateRoomPluginV2Artifact } from "@vrata/room-plugin-sdk/artifact";
 import { verifySdk } from "../scripts/sdk.mjs";
 
@@ -30,23 +31,77 @@ test("reject an unsupported manifest schema", () => {
     { code: "unsupported_schema_version" });
 });
 
-test("the packaged client fits the bearing before the shaft", async () => {
+test("the packaged client guides two assemblies and stops handling input on dispose", async () => {
   const { client, manifest } = JSON.parse(bytes);
   assert.equal(manifest.id, "local.trainer");
   assert.equal(client, readFileSync("dist/client.mjs", "utf8"));
-  const { init, onEvent } = await import("../dist/client.mjs");
-  const moves = [];
+  const { init, onEvent, dispose } = await import("../dist/client.mjs");
+  const { resources } = localPluginDescriptor(manifest, {
+    roles: ["guest"], policyFingerprint: "local",
+    scene: { version: "1", contentHash: "a".repeat(64) },
+    targets: [
+      { capability: "input.scene", hostResource: "Bearing" },
+      { capability: "input.scene", hostResource: "Shaft" },
+      { capability: "view.scene", hostResource: "Bearing", property: "position" },
+      { capability: "view.scene", hostResource: "Shaft", property: "position" }
+    ]
+  }, { readRoles: ["guest"], assignments: { bearing: 0, shaft: 1, moveBearing: 2, moveShaft: 3 } });
+  const positions = {};
+  let guide;
+  let writes = 0;
   const sdk = {
-    scene: { set: (...args) => { moves.push(args); } },
-    ui: { set: name => assert.equal(name, "guide") }
+    scene: { set(name, property, value) {
+      const target = resources.find(r => r.logicalName === name && r.access === "write");
+      assert.equal(property, target.property);
+      positions[target.hostResource] = [...value];
+      writes++;
+    } },
+    ui: { set(name, controls) {
+      assert.equal(name, "guide");
+      guide = Object.fromEntries(controls.map(control => [control.name, control]));
+      writes++;
+    } }
   };
+  function click(name) {
+    const button = guide[name];
+    assert.equal(button.kind, "button");
+    assert.equal(button.input, "controls");
+    return onEvent({ sdkApiVersion: 2, type: "ui.action", panel: "guide", name,
+      input: button.input, token: "click", value: null }, { sdk });
+  }
+  function pickAt(x) {
+    const hits = resources.filter(r => r.access === "read" && positions[r.hostResource][0] === x);
+    assert.equal(hits.length, 1, "the next part must be selectable at its own centre");
+    return onEvent({ sdkApiVersion: 2, type: "scene.pick", input: hits[0].logicalName }, { sdk });
+  }
+  function check(step, bearing, shaft) {
+    assert.deepEqual(positions, { Bearing: [bearing, 0, 0], Shaft: [shaft, 0, 0] });
+    assert.equal(guide.progress.label, `Установлено деталей: ${step} из 2`);
+  }
+
   await init({ sdk });
-  await onEvent({ type: "scene.pick", input: "bearing" }, { sdk });
-  await onEvent({ type: "scene.pick", input: "shaft" }, { sdk });
-  assert.deepEqual(moves, [
-    ["moveBearing", "position", [-1.4, 0, 0]],
-    ["moveShaft", "position", [1.4, 0, 0]],
-    ["moveBearing", "position", [0, 0, 0]],
-    ["moveShaft", "position", [0, 0, 0]]
-  ]);
+  for (let round = 0; round < 2; round++) {
+    if (round) await click("reset");
+    check(0, -1.4, 1.4);
+    await click("hint");
+    assert.match(guide.feedback.label, /подшипник слева/);
+    await pickAt(-1.4);
+    check(1, 0, 1.4);
+    await click("hint");
+    assert.match(guide.feedback.label, /вал справа/);
+    await pickAt(1.4);
+    check(2, 0, 0);
+    assert.match(guide.feedback.label, /собран/);
+    // Both centres now coincide. Neither pick should trigger another move or panel update.
+    const completed = writes;
+    for (const input of ["bearing", "shaft"]) {
+      await onEvent({ sdkApiVersion: 2, type: "scene.pick", input }, { sdk });
+    }
+    assert.equal(writes, completed);
+  }
+  const beforeDispose = writes;
+  await dispose({ sdk });
+  await click("reset");
+  await click("hint");
+  assert.equal(writes, beforeDispose);
 });
