@@ -19,7 +19,8 @@ const assignments = { bearing: 0, shaft: 1, moveBearing: 2, moveShaft: 3 };
 
 test("the artifact preserves only the SDK trainer's local capabilities", () => {
   validateRoomPluginV2Artifact(bytes);
-  const { clientSha256, ...source } = manifest;
+  const source = { ...manifest };
+  delete source.clientSha256;
   assert.deepEqual(source, JSON.parse(readFileSync("manifest.json")));
   const example = JSON.parse(readFileSync(
     `${process.env.VRATA_PLATFORM}/packages/room-plugin-sdk/examples/local-trainer/manifest.json`));

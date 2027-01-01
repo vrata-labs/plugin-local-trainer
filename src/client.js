@@ -24,12 +24,15 @@ async function show(sdk, key) {
 }
 
 async function reset(sdk) {
+  const completed = step === parts.length;
   // The scene already supplies the starting transforms on a fresh binding.
   for (let i = 0; i < (step ?? 0); i++) {
     const part = parts[i];
     await sdk.scene.set(part.output, "position", part.start);
   }
   step = 0;
+  // The detailed guide already covers an empty jig. Keep it across partial retries.
+  if (!completed && displayed === "tips") return;
   return show(sdk, "start");
 }
 
@@ -59,7 +62,7 @@ export async function onEvent(event, context) {
   }
   await sdk.scene.set(next.output, "position", [0, 0, 0]);
   step++;
-  // The detailed guide covers all three positions until reset, saving two UI writes.
+  // The detailed guide covers all three positions.
   if (displayed === "tips") return;
   if (step === parts.length) return show(sdk, "complete");
 }

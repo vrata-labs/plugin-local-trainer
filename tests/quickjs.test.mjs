@@ -162,10 +162,17 @@ test("wrong order, duplicate picks and partial reset keep transforms and guide i
   assert.equal(user.calls, afterBearing);
   user.check(1, /Вал первым/, true);
   user.act("reset");
-  user.check(0);
+  user.check(0, /Вал первым/, true);
   const calls = user.calls;
   user.act("reset");
   assert.equal(user.calls, calls);
   user.act("bearing");
+  user.check(1, /Вал первым/, true);
+  user.act("shaft");
+  user.check(2, /2 из 2, редуктор собран/, true);
+  user.act("reset");
+  user.check(0);
+  user.act("bearing");
   user.check(1);
+  assert.ok(user.calls <= ROOM_PLUGIN_LIMITS.requestsPerSecond);
 });
